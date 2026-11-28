@@ -1,0 +1,10 @@
+# Allow-list: only what the Dockerfile copies. Keeps .env, data/, tests/ and rag_env/ out of the image.
+*
+!config/
+!src/
+!.streamlit/
+!eval/mini_golden.jsonl
+!deploy/
+!requirements-deploy.txt
+**/__pycache__
+deploy/index/qdrant/.lock
