@@ -16,3 +16,8 @@ eval.zip
 
 # Qdrant local-mode lock file
 deploy/index/qdrant/.lock
+
+new_design/
+
+# Interview prep notes, local only
+prep/

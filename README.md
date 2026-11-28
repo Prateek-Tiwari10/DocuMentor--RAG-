@@ -531,3 +531,140 @@ It runs on an Azure for Students credit with no card attached, so when the credi
 - `scripts/export_index.py` writes `deploy/index/`.
 - `Dockerfile`, `deploy/nginx.conf` and `deploy/start.sh` build and run the container. `start.sh` exits if any of the three processes dies, so App Service restarts the container.
 - `.github/workflows/deploy.yml` builds, pushes, deploys and smoke-tests.
+
+## Phase 7 — Retriever evaluation (chunking comparison)
+
+Phase 7 compares four chunking strategies on how much of the needed evidence the retriever brings back, and how much else comes with it. It is retrieval only: no answers are generated and no Groq calls are made. Production settings are unchanged, and `fixed` and `fixed_overlap` are eval-only collections.
+
+| Strategy | Unit that is scored | Size |
+|---|---|---|
+| `recursive` | heading-aware chunk (the default) | 500 tokens, 75 overlap |
+| `parent_child` | parent section, reached through 200-token children | children 200 / 30, parents up to 1,500 |
+| `fixed` | plain token window, ignores headings and code fences | 500 tokens, no overlap |
+| `fixed_overlap` | plain token window | 500 tokens, 75 overlap |
+
+### Why the eval changed
+
+The Phase 3–4 golden set had one gold section per question. With one gold item, Precision@k is just Recall@k divided by k, so it says nothing new. A section label also can't judge a chunker that ignores sections: a fixed window has no section of its own.
+
+So the evidence itself is labelled now. Each question is split into **facets**, the separate pieces of evidence a complete answer needs, and each facet lists one or more **verbatim quotes** from the docs. Every chunk and every quote is mapped to character offsets in the same whitespace-normalized page text, and scoring is overlap between the two, so every chunker is measured with the same ruler.
+
+### Golden set v2
+
+`eval/golden_retrieval.jsonl` has 60 Python questions:
+
+- The 30 Phase 3 questions (q01–q25, x01–x05), unchanged, with facets added.
+- 30 new ones (q26–q55), drafted by an LLM (Claude) from the cleaned Python pages and phrased the way a user asks, without looking at any retrieval result.
+- 88 facets: 34 questions have one, 24 have two and 2 have three.
+- 123 quotes, including alternatives. When a passage appears word for word on two pages, the second page is added as an alternative (`auto_duplicate`, 2 cases).
+- Every quote must occur exactly once in its normalized page at corpus commit 2caf896. `--validate` checks this on every run and reports 0 problems.
+- 20 questions (the Phase 1–2 originals) are marked `verified: true`. The other 40, including all 30 new ones, are `verified: false` because no person has checked them yet. `--review 10` prints a seeded sample of them for a spot check.
+
+### Metrics
+
+| Metric | Definition |
+|---|---|
+| Relevant unit | overlaps some quote by ≥ 0.5 × min(quote length, unit length) characters |
+| Covered facet | the top-k units together cover ≥ 50% of one of its quotes |
+| Recall@k | share of a question's facets covered, averaged over questions |
+| Precision@k | share of the top-k units that are relevant |
+| Hit@k | at least one relevant unit in the top k |
+| MRR | 1 / rank of the first relevant unit in the top 8 |
+| Span IoU@k | gold characters retrieved ÷ (retrieved characters + gold characters − overlap), over the best quote per facet |
+| Ctx recall | Recall over the blocks that survive the 3,000-token context budget |
+| tokens@k | tokens in the top-k units |
+
+Precision@k counts a 1,500-token parent as one relevant unit even when the answer is a single sentence, so it rewards big units. Span IoU charges for every extra character, which is the cost the LLM pays.
+
+Differences against `recursive · hybrid` use a paired bootstrap over questions (10,000 resamples, seed 0). A difference is **clear** only when its 95% interval excludes 0.
+
+### Results
+
+Run on 2026-11-28 on a Kaggle CPU machine (4 cores), 60 questions, `BAAI/bge-m3` at 5617a9f, corpus 2caf896, no reranker.
+
+Hybrid (BM25 + dense, RRF):
+
+| Strategy | Units | Avg tokens | R@3 | R@5 | R@8 | P@5 | Hit@5 | MRR | Span IoU@5 | Ctx recall | tokens@5 | p95 ms |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| **recursive (default)** | **599** | **408** | **0.71** | **0.87** | **0.89** | **0.27** | **0.93** | **0.740** | **0.123** | **0.89** | **2,025** | **521** |
+| parent_child | 455 | 511 | 0.86 | 0.90 | 0.95 | 0.27 | 0.95 | 0.822 | 0.086 | 0.91 | 3,461 | 553 |
+| fixed | 489 | 475 | 0.75 | 0.81 | 0.88 | 0.23 | 0.87 | 0.701 | 0.094 | 0.86 | 2,443 | 516 |
+| fixed_overlap | 561 | 483 | 0.78 | 0.90 | 0.93 | 0.29 | 0.92 | 0.729 | 0.111 | 0.93 | 2,429 | 522 |
+
+Dense only:
+
+| Strategy | R@3 | R@5 | R@8 | P@5 | Hit@5 | MRR | Span IoU@5 | Ctx recall | tokens@5 |
+|---|---|---|---|---|---|---|---|---|---|
+| recursive | 0.72 | 0.76 | 0.81 | 0.24 | 0.83 | 0.688 | 0.114 | 0.81 | 1,985 |
+| parent_child | 0.77 | 0.91 | 0.91 | 0.28 | 0.93 | 0.737 | 0.085 | 0.84 | 3,556 |
+| fixed | 0.63 | 0.77 | 0.81 | 0.21 | 0.82 | 0.591 | 0.095 | 0.80 | 2,398 |
+| fixed_overlap | 0.70 | 0.82 | 0.87 | 0.26 | 0.85 | 0.627 | 0.102 | 0.87 | 2,398 |
+
+`parent_child` units are the 455 parents that its 1,357 children map to. Embedding the two new collections on CPU took 1,651 s (`fixed`) and 1,867 s (`fixed_overlap`).
+
+Paired bootstrap against `recursive · hybrid`:
+
+| Config | Δ R@5 | Δ P@5 | Δ Span IoU@5 | Δ reciprocal rank |
+|---|---|---|---|---|
+| recursive · dense | −0.108 [−0.208, −0.017] **clear** | −0.030 [−0.057, −0.003] **clear** | −0.009 [−0.031, +0.013] | −0.052 [−0.130, +0.024] |
+| parent_child · hybrid | +0.031 [−0.042, +0.108] | +0.000 [−0.030, +0.030] | −0.037 [−0.054, −0.021] **clear** | +0.082 [−0.007, +0.172] |
+| parent_child · dense | +0.044 [−0.039, +0.128] | +0.010 [−0.023, +0.047] | −0.038 [−0.056, −0.020] **clear** | −0.003 [−0.110, +0.102] |
+| fixed · hybrid | −0.058 [−0.117, −0.017] **clear** | −0.040 [−0.070, −0.013] **clear** | −0.029 [−0.039, −0.019] **clear** | −0.039 [−0.111, +0.031] |
+| fixed · dense | −0.100 [−0.192, −0.017] **clear** | −0.053 [−0.083, −0.023] **clear** | −0.028 [−0.043, −0.012] **clear** | −0.149 [−0.247, −0.054] **clear** |
+| fixed_overlap · hybrid | +0.033 [−0.042, +0.108] | +0.020 [−0.013, +0.050] | −0.012 [−0.024, +0.001] | −0.011 [−0.098, +0.074] |
+| fixed_overlap · dense | −0.042 [−0.133, +0.042] | −0.007 [−0.047, +0.030] | −0.021 [−0.037, −0.006] **clear** | −0.113 [−0.215, −0.012] **clear** |
+
+Breakdowns (hybrid, R@5):
+
+| Group | n | recursive | parent_child | fixed | fixed_overlap |
+|---|---|---|---|---|---|
+| single-facet questions | 34 | 0.88 | 0.91 | 0.82 | 0.94 |
+| multi-facet questions | 26 | 0.85 | 0.88 | 0.79 | 0.85 |
+| identifier questions | 22 | 0.98 | 0.90 | 0.93 | 1.00 |
+| other questions | 38 | 0.80 | 0.89 | 0.74 | 0.84 |
+| golden v1 | 30 | 0.83 | 0.88 | 0.75 | 0.90 |
+| new v2 | 30 | 0.90 | 0.91 | 0.87 | 0.90 |
+| code facets (covered share) | 54 | 0.83 | 0.87 | 0.76 | 0.83 |
+| prose facets (covered share) | 34 | 0.91 | 0.91 | 0.88 | 0.97 |
+
+The 50% relevance rule is a choice, so the run repeats R@5 at 0.3 and 0.7. The recall ranking (fixed_overlap > parent_child > recursive > fixed) is the same at all three. The precision ranking changes at 0.7, where parent_child moves to first.
+
+### Decision
+
+No production setting was changed. The rule keeps `recursive · hybrid` unless another hybrid config gains R@5 with a 95% interval above 0, without a clearly lower span IoU@5, at no more than 1.5× the tokens@5.
+
+**fixed_overlap · hybrid: R@5 0.90 vs 0.87 (Δ +0.033, 95% CI [−0.042, +0.108]), P@5 0.29 vs 0.27 (Δ +0.020, 95% CI [−0.013, +0.050]), IoU@5 0.111 vs 0.123 (Δ −0.012, 95% CI [−0.024, +0.001]), tokens@5 2,429 vs 2,025 → keep recursive · hybrid (its recall@5 gain is within noise).**
+
+`parent_child · hybrid` gains as much recall (+0.031, within noise) but fails twice: its span IoU is clearly lower and it sends 1.71× the tokens.
+
+**Reproducibility:** scored the old way (expected section in the top 5) on the 30 v1 questions, `recursive · hybrid` gives 28/30 and MRR 0.780, exactly as in Phase 4. Two questions the old metric counted as hits are misses here. In q01 and x02 the right section ranked 1st and 5th, but no top-5 unit holds half of a quote.
+
+### Findings
+
+- **Hybrid beats dense on the new metric too.** For `recursive`, dense-only loses 0.108 R@5 (clear), on twice the questions of Phase 4.
+- **Windows that ignore structure need overlap.** `fixed` is clearly worse than the default on recall, precision and IoU. In q03, the 757-character `interrupt()` passage sits whole in one recursive chunk (rank 2), while the best fixed window in the top 5 holds only 6% of it. With 75 tokens of overlap, `fixed_overlap` catches up and is the best on prose facets (0.97).
+- **Parents trade tokens for early recall.** `parent_child` has the best R@3 (0.86 vs 0.71) and MRR (0.822). But in q25 it covers both facets with 5,522 tokens in the top 5, where `recursive` covers them with 1,625.
+- **The new questions are easier.** R@5 on the 30 v2 questions is equal to or higher than on the 30 v1 questions for every strategy (`recursive` 0.90 vs 0.83), so the old questions are still the harder test.
+- **Weak spots:** 60 questions is still small, 40 are unverified, exact-substring matching misses paraphrased copies on other pages, and the set is Python only.
+
+### Run
+
+```bash
+python scripts/eval_chunking.py --validate                          # check every quote against the corpus, no models
+python scripts/ingest.py --strategy fixed --languages python        # eval-only collections
+python scripts/ingest.py --strategy fixed_overlap --languages python
+python scripts/build_bm25.py --strategy fixed --languages python
+python scripts/build_bm25.py --strategy fixed_overlap --languages python
+python scripts/eval_chunking.py --device cpu                         # all 8 configs
+python scripts/eval_chunking.py --review 10                          # print 10 unverified questions with their quotes
+```
+
+`--strategies` and `--modes` limit the run, but the baseline always runs first and the run stops if it doesn't reproduce Phase 4. Results go to `eval/results/chunking_<stamp>.json` and `.md`, and the summary to `eval/baselines/chunking.json`.
+
+### Layout
+
+- `src/documentor/ingest/chunker.py` has the strategy registry and the fixed-window chunkers.
+- `src/documentor/evaluation/span_metrics.py` locates quotes and computes the facet and span metrics and the paired bootstrap.
+- `src/documentor/evaluation/golden_v2.py` loads and validates golden set v2.
+- `src/documentor/evaluation/units.py` maps each strategy's units to page offsets.
+- `scripts/eval_chunking.py` runs the comparison.
