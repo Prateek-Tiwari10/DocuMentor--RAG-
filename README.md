@@ -2,6 +2,8 @@
 
 A RAG assistant that answers developer questions about **LangGraph** with cited, grounded answers. It is written in plain Python, without LangChain or LlamaIndex.
 
+**Live demo: https://documentor-rag.azurewebsites.net** · API docs: [/api/docs](https://documentor-rag.azurewebsites.net/api/docs)
+
 ## Phase 1: ingestion and dense retrieval
 
 Phase 1 builds the offline half of the system:
@@ -448,3 +450,84 @@ The one difference is oos04 on parent_child: Qdrant's exact local search found a
 - `src/documentor/conversation.py` has `Turn`, `Conversation` and `make_standalone()`.
 - `src/documentor/store/base.py` has the `VectorStore` protocol and `get_store()`, and `store/qdrant_store.py` has `QdrantStore`.
 - `src/documentor/ingest/updater.py` plans and applies incremental updates.
+
+## Phase 6 — Live deployment
+
+Phase 6 serves DocuMentor as a web app: a FastAPI service, a Streamlit page and nginx in one Docker image, on Azure App Service.
+
+```
+browser ─HTTPS─▶ App Service (B3 Linux, Malaysia West) ─▶ container :8080
+                   nginx ─┬─ /      ▶ Streamlit page
+                          └─ /api/  ▶ FastAPI + uvicorn (1 worker) ─▶ bge-m3 · Qdrant (local) · BM25 ─▶ Groq gpt-oss-120b
+push to main ─▶ GitHub Actions: docker build + retrieval self-check ─▶ ghcr.io/prateek-tiwari10/documentor:<sha>
+             ─▶ az webapp config container set (OIDC login, no stored password) ─▶ smoke test of /api/health and /api/ask
+```
+
+### API
+
+| Endpoint | Does |
+|---|---|
+| `POST /api/ask` | `{"question": "...", "language": "auto" \| "python" \| "js"}` → answer, `refused`, numbered sources, the language and why it was picked, `cache_hit`, timings, model calls left today |
+| `GET /api/health` | `starting`, `ok` or `error`, the image's commit, chunk counts, whether the Groq key is set |
+
+Models and indexes load in a background thread, so `/api/health` answers while the container warms up. Questions run one at a time behind a lock, because the process holds a single copy of bge-m3.
+
+### Run
+
+```bash
+python scripts/export_index.py                      # refresh deploy/index/ after re-indexing
+uvicorn documentor.api.app:app --port 8000          # API, reads GROQ_API_KEY from .env
+streamlit run src/documentor/web/streamlit_app.py   # page, talks to the API on port 8000
+docker build -t documentor . && docker run -p 8080:8080 -e GROQ_API_KEY=... documentor
+```
+
+### What the image contains
+
+- **Only the runtime index:** `scripts/export_index.py` copies the `recursive__BAAI-bge-m3` collection (1,161 chunks: 599 Python, 562 JS), its two BM25 indexes and the language lists into `deploy/index/`, 16 MB instead of the whole `data/` folder. Vectors are copied as stored, so nothing is re-embedded.
+- **The model that built the index:** bge-m3 at revision `5617a9f`, pinned in `embedding.revision`, with the tiktoken encoding. Both are baked in and the container runs offline, so it downloads nothing at start.
+- **A build-time self-check:** `python -m documentor.api.selfcheck` runs the 30 golden questions through the default search inside the image and fails the build below 28 hits or MRR 0.775. The first build gave **R@5 28/30 (0.93), MRR 0.780, missed q05 and x04**, the same as Phase 4 and the Phase 5 parity check.
+
+### Free-tier guard
+
+Groq's free plan allows about 200K tokens a day for `gpt-oss-120b`, and one question uses about 2,100. `documentor/api/guard.py` keeps the public demo inside that:
+
+- **80 model calls a day** for the whole site, reset at 00:00 UTC. Cache hits cost no tokens and don't count.
+- **5 questions a minute and 30 a day per visitor.** The visitor's address comes from the last `X-Forwarded-For` entry, which Azure's front end appends, so a visitor can't choose their own key.
+- **Fail fast:** `llm.max_retry_wait_s` is 20 s in the API. A per-day 429 from Groq asks for a wait of minutes, so the visitor gets a clear message instead of a hanging request. Evaluation runs keep waiting as before.
+
+### Citation fix
+
+GPT-OSS sometimes closes a code block with the citation on the same line (```` ```[1] ````). The fence splitter read `[1]` as code, so the answer listed no sources, and Markdown doesn't accept that line as a closing fence, so the rest of the answer rendered as code. `normalize_fences()` moves the citation onto its own line before parsing, and the coverage metric uses it too. The Phase 5 demo answer to "How do I add short-term memory to a graph?" had this problem. The same question on the live site lists its source.
+
+### End-to-end check
+
+On the live site, 2026-11-28, right after the first start:
+
+| Question | Result |
+|---|---|
+| How do I add short-term memory to a graph? | Answered, source [1] Memory. 2.6 s (search 1.5 s, model 1.1 s) |
+| The same question again | Cache hit, 1.2 s, no model call used |
+| How do I create a StateGraph with addNode and compile it? | Routed to JS by the identifier `addNode`, TypeScript answer. 3.4 s |
+| What is the capital of France? | Refused. 2.0 s |
+
+Search takes 1.2–2.2 s on App Service's CPUs, against a 478 ms p95 on Kaggle in Phase 4. Most of it is embedding the question with bge-m3.
+
+**Memory:** the plan's memory peaked at 43% of 7 GB (about 3 GB) with bge-m3 loaded and questions running. B2 has 3.5 GB, which would leave about 0.5 GB, so the demo stays on B3.
+
+### Cost
+
+| Item | Cost |
+|---|---|
+| App Service plan B3 (4 vCPU, 7 GB), Malaysia West | ₹6.38 an hour, about ₹4,594 for 30 days |
+| Image registry (GHCR, public) and GitHub Actions (public repo) | free |
+| Groq | free plan |
+
+It runs on an Azure for Students credit with no card attached, so when the credit runs out the app stops instead of being billed. A ₹6,000 monthly budget alerts the subscription owner at 80% of actual spend and when the forecast passes 100%. Malaysia West and Indonesia Central were the cheapest of the five regions the subscription may use.
+
+### Layout
+
+- `src/documentor/api/app.py` is the FastAPI app, `api/guard.py` the free-tier limits, and `api/selfcheck.py` the build-time retrieval check.
+- `src/documentor/web/streamlit_app.py` is the page.
+- `scripts/export_index.py` writes `deploy/index/`.
+- `Dockerfile`, `deploy/nginx.conf` and `deploy/start.sh` build and run the container. `start.sh` exits if any of the three processes dies, so App Service restarts the container.
+- `.github/workflows/deploy.yml` builds, pushes, deploys and smoke-tests.
