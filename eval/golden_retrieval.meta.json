@@ -1,0 +1,50 @@
+{
+  "name": "DocuMentor golden set v2 (retrieval)",
+  "version": 2,
+  "created": "2026-11-28",
+  "corpus": {
+    "repo": "https://github.com/langchain-ai/docs",
+    "commit": "2caf896b09c0041dcbac0943774fb88c385314af",
+    "language_view": "python",
+    "cleaned_with": "documentor.ingest.loader.load_pages / clean_page at repo commit b2e76b3"
+  },
+  "corpus_commit": "2caf896b09c0041dcbac0943774fb88c385314af",
+  "method": [
+    "q01-q25 and x01-x05 are the 30 golden-v1 questions, unchanged; evidence facets added.",
+    "q26-q55 were drafted with an LLM (Claude) from the cleaned Python pages, paraphrased the way a user asks, without looking at any retrieval result.",
+    "Each question is split into facets: separate pieces of evidence a complete answer needs. A facet lists alternative verbatim quotes; any one satisfies it.",
+    "Quotes were cut from the cleaned page text by start and end anchors and validated automatically: each occurs exactly once in its whitespace-normalized page.",
+    "Quotes that also occur word for word on another page were added as alternatives (auto_duplicate: true). Near-duplicates were reviewed by hand once for completeness.",
+    "A dry run (this repo's chunker, approximate tokens, BM25) located 100% of units for all four strategies and every quote; oracle Recall@8 = 1.0. Its scores are not results."
+  ],
+  "relevance_rule": {
+    "coordinates": "page text with whitespace runs collapsed to one space",
+    "relevant_unit": "overlap with some quote >= 0.5 * min(len(quote), len(unit)) characters",
+    "covered_facet": "union of the top-k units covers >= 50% of one alternative's characters"
+  },
+  "stats": {
+    "questions": 60,
+    "golden_v1": 30,
+    "new_v2": 30,
+    "verified_by_human": 20,
+    "facets": 88,
+    "questions_by_facet_count": {
+      "1": 34,
+      "2": 24,
+      "3": 2
+    },
+    "quotes_incl_alternatives": 123,
+    "auto_duplicates": 2,
+    "pages_covered": 34,
+    "pages_in_corpus_python": 45,
+    "identifier_questions": 22,
+    "facets_with_code_evidence": 54,
+    "median_quote_chars": 501
+  },
+  "limitations": [
+    "Python view only",
+    "60 questions: small-sample noise, use the bootstrap intervals",
+    "exact-substring duplicate detection misses paraphrased copies on other pages",
+    "v2 questions are verified: false until a human spot-checks them"
+  ]
+}
