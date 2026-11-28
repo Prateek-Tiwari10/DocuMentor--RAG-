@@ -2,7 +2,7 @@ import re
 import statistics
 
 from documentor.evaluation import first_hit_rank, is_hit
-from documentor.generation.citations import CITATION, FULLWIDTH_CITATION, split_fences
+from documentor.generation.citations import CITATION, FULLWIDTH_CITATION, normalize_fences, split_fences
 from documentor.generation.prompt import build_context
 
 CITATION_ONLY = re.compile(r"^(?:\s*\[\d+(?:\s*,\s*\d+)*\]\s*)+$")
@@ -52,7 +52,7 @@ def has_citation(text: str) -> bool:
 def answer_units(text: str) -> list[tuple[str, bool]]:
     """Answer split into (unit, is_code); units are code blocks and prose paragraphs, labels skipped."""
     units = []
-    for segment, is_code in split_fences(text):
+    for segment, is_code in split_fences(normalize_fences(text)):
         if is_code:
             units.append((segment, True))
             continue

@@ -8,6 +8,8 @@ CITATION = re.compile(r"\[(\d+(?:\s*,\s*\d+)*)\]")
 FULLWIDTH_CITATION = re.compile(r"【(\d+)(?:†[^】]*)?】")   # GPT-OSS writes 【1】 or 【1†L1-L7】
 FENCE = re.compile(r"^\s*```", re.M)
 INLINE_CODE = re.compile(r"(`[^`\n]+`)")
+CLOSING_FENCE_CITATION = re.compile(
+    rf"^([ \t]*`{{3,}})[ \t]*((?:{CITATION.pattern}|{FULLWIDTH_CITATION.pattern}).*)$")
 
 
 @dataclass
@@ -22,6 +24,23 @@ class Parsed:
 def is_refusal(text: str, sentinel: str) -> bool:
     stripped = text.strip()
     return stripped.startswith(sentinel) and not re.sub(r"[\s\W]", "", stripped[len(sentinel):])
+
+
+def normalize_fences(text: str) -> str:
+    """Move a citation written on a closing fence line (```[1]) onto its own line.
+
+    Markdown doesn't treat ```[1] as a closing fence, so the rest of the answer would
+    render as code, and split_fences would read the citation as code and skip it.
+    """
+    lines, in_fence = text.split("\n"), False
+    for i, line in enumerate(lines):
+        if not FENCE.match(line):
+            continue
+        m = CLOSING_FENCE_CITATION.match(line) if in_fence else None
+        if m:
+            lines[i] = f"{m.group(1)}\n{m.group(2)}"
+        in_fence = not in_fence
+    return "\n".join(lines)
 
 
 def split_fences(text: str) -> list[tuple[str, bool]]:
@@ -46,6 +65,7 @@ def parse_answer(text: str, blocks: list[dict], sentinel: str) -> Parsed:
         return Parsed(text=text.strip(), refused=True, cited=[], invalid=[], uncited=False)
     if sentinel in text:
         log.warning("refusal sentinel inside a longer answer; treating it as answered")
+    text = normalize_fences(text)
 
     valid = set(range(1, len(blocks) + 1))
     cited: list[int] = []
