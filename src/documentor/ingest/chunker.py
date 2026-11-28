@@ -9,7 +9,13 @@ FENCE_RE = re.compile(r"^(`{3,}|~{3,})(.*)$")
 HEADING_RE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 SENTENCE_RE = re.compile(r"(?<=[.?!])\s+")
 
+STRATEGIES = ("recursive", "parent_child", "fixed", "fixed_overlap")
+PARENT_STRATEGIES = ("parent_child",)
+MAIN_STRATEGIES = ("recursive", "parent_child")   # the ones the manifest, updater and deploy know about
+FIXED_STRATEGIES = ("fixed", "fixed_overlap")     # evaluation only
+
 _counter: Callable[[str], int] | None = None
+_spans: Callable[[str], list[tuple[int, int]]] | None = None
 TOKENIZER_NAME = "BAAI/bge-m3"
 
 
@@ -40,6 +46,20 @@ def count_tokens(text: str) -> int:
     if _counter:
         return _counter(text)
     return len(_tokenizer().encode(text, add_special_tokens=False))
+
+
+def set_token_spans(fn: Callable[[str], list[tuple[int, int]]] | None) -> None:
+    """Override token offsets (tests inject the spans of whitespace-separated words)."""
+    global _spans
+    _spans = fn
+
+
+def token_spans(text: str) -> list[tuple[int, int]]:
+    """Character (start, end) of every token, without special tokens or empty spans."""
+    if _spans:
+        return _spans(text)
+    offsets = _tokenizer()(text, add_special_tokens=False, return_offsets_mapping=True)["offset_mapping"]
+    return [(s, e) for s, e in offsets if e > s]
 
 
 def parse_blocks(markdown: str, title: str = "") -> list[Block]:
@@ -289,14 +309,68 @@ def chunk_parent_child(page: dict, cfg: dict) -> tuple[list[dict], list[dict]]:
     return children, parents
 
 
+def heading_path_at(text: str, pos: int, title: str = "") -> list[str]:
+    """The page title plus the Markdown headings in force at character `pos`, skipping `#` lines in code fences."""
+    stack: dict[int, str] = {}
+    fence, start = None, 0
+    for line in text.splitlines(keepends=True):
+        if start > pos:
+            break
+        start += len(line)
+        line = line.rstrip("\r\n")
+        m = FENCE_RE.match(line)
+        if fence:
+            if m and m.group(1).startswith(fence) and not m.group(2).strip():
+                fence = None
+            continue
+        if m:
+            fence = m.group(1)
+            continue
+        h = HEADING_RE.match(line)
+        if h:
+            level = len(h.group(1))
+            stack = {k: v for k, v in stack.items() if k < level}
+            stack[level] = h.group(2)
+    return ([title] if title else []) + [stack[k] for k in sorted(stack)]
+
+
+def chunk_fixed(page: dict, cfg: dict, strategy: str) -> list[dict]:
+    """Plain token windows over the page. They ignore headings, paragraphs and code fences on purpose."""
+    c = cfg["chunking"]
+    size, overlap = c[strategy]["size"], c[strategy]["overlap"]
+    stride = size - overlap
+    if stride <= 0:
+        raise ValueError(f"{strategy}: overlap must be smaller than size")
+    text, spans = page["text"], token_spans(page["text"])
+    records, i = [], 0
+    while i < len(spans):
+        j = min(i + size, len(spans))
+        start = spans[i][0]
+        chunk = {"text": text[start:spans[j - 1][1]], "heading_path": heading_path_at(text, start, page["title"]),
+                 "tokens": j - i, "oversized": False}
+        records.append(_record(page, chunk, strategy, len(records), None, c["prepend_headings"]))
+        if j == len(spans):
+            break
+        i += stride
+    return records
+
+
+def chunk_page(page: dict, strategy: str, cfg: dict) -> tuple[list[dict], list[dict]]:
+    """One page's chunks, and its parents for a parent strategy."""
+    if strategy == "recursive":
+        return chunk_recursive(page, cfg), []
+    if strategy in PARENT_STRATEGIES:
+        return chunk_parent_child(page, cfg)
+    if strategy in FIXED_STRATEGIES:
+        return chunk_fixed(page, cfg, strategy), []
+    raise ValueError(f"unknown strategy: {strategy}")
+
+
 def chunk_pages(pages: list[dict], strategy: str, cfg: dict) -> tuple[list[dict], list[dict]]:
     """All chunks (and parents, for parent_child) of these pages. Shared by ingest.py and the index updater."""
     chunks, parents = [], []
     for page in pages:
-        if strategy == "recursive":
-            chunks += chunk_recursive(page, cfg)
-        else:
-            children, page_parents = chunk_parent_child(page, cfg)
-            chunks += children
-            parents += page_parents
+        page_chunks, page_parents = chunk_page(page, strategy, cfg)
+        chunks += page_chunks
+        parents += page_parents
     return chunks, parents

@@ -2,14 +2,13 @@ import time
 from functools import lru_cache
 
 from documentor.config import collection_name, load_config
-from documentor.ingest.chunker import make_embed_text
+from documentor.ingest.chunker import PARENT_STRATEGIES, STRATEGIES, make_embed_text
 from documentor.retrieval.bm25 import BM25Index, index_path, warn_if_stale
 from documentor.retrieval.dense import (dense_candidates, get_embedder, get_parents, get_store, group_parents,
                                         number_results, recursive_results)
 from documentor.retrieval.fusion import rrf
 from documentor.retrieval.rerank import get_reranker
 
-STRATEGIES = ("recursive", "parent_child")
 MODES = ("dense", "bm25", "hybrid")
 
 
@@ -54,7 +53,7 @@ def retrieve(query: str, strategy: str, k: int, language: str, mode: str, rerank
     start = time.perf_counter()
 
     if mode == "dense" and not rerank:
-        want = k if strategy == "recursive" else child_top_k or cfg["chunking"]["parent_child"]["child_top_k"]
+        want = k if strategy not in PARENT_STRATEGIES else child_top_k or cfg["chunking"]["parent_child"]["child_top_k"]
         cut = want
     else:
         cut = depth or r["rerank_top_n"]
@@ -98,7 +97,7 @@ def retrieve(query: str, strategy: str, k: int, language: str, mode: str, rerank
         hits = sorted(hits, key=lambda h: -h["rerank_score"])  # stable, so ties keep the fused order
         spent["rerank_ms"] = ms(t)
 
-    if strategy == "recursive":
+    if strategy not in PARENT_STRATEGIES:
         results = recursive_results(hits[:k])
     else:
         results = group_parents(hits, k, parents or get_parents(strategy, model))

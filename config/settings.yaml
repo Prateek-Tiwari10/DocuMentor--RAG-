@@ -32,6 +32,12 @@ chunking:
     child_overlap: 30
     parent_max: 1500
     child_top_k: 20       # children fetched before grouping into parents
+  fixed:                  # Phase 7, evaluation only: plain bge-m3 token windows
+    size: 500
+    overlap: 0
+  fixed_overlap:
+    size: 500
+    overlap: 75
 
 store:
   backend: qdrant               # chroma | qdrant; Step 4 switches it after the parity check
@@ -130,3 +136,15 @@ evaluation:
   strategy_rule: {min_question_gain: 2, max_faithfulness_drop: 0.05}
   strategy_deferred: "Answer-level strategy comparison deferred to Phase 4 (after the reranker). Current evidence is retrieval only, from the 20-question run on 2026-11-03: R@5 0.75 recursive vs 0.90 parent_child, with parent_child returning about 75% more tokens."
   daily_budget_days_max: 3
+  retrieval_golden_path: eval/golden_retrieval.jsonl      # Phase 7: golden set v2 with evidence facets
+  retrieval_golden_meta: eval/golden_retrieval.meta.json
+  chunking_eval:
+    strategies: [recursive, parent_child, fixed, fixed_overlap]
+    modes: [hybrid, dense]
+    ks: [3, 5, 8]
+    relevance_ratio: 0.5
+    sensitivity_ratios: [0.3, 0.7]
+    bootstrap_samples: 10000
+    bootstrap_seed: 0
+    baseline: {strategy: recursive, mode: hybrid}
+    max_token_ratio: 1.5          # a challenger may send at most this many times the baseline's tokens@5
