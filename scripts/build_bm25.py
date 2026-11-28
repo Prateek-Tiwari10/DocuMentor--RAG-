@@ -3,20 +3,15 @@ import json
 
 from documentor.config import load_config, resolve
 from documentor.ingest import chunker
-from documentor.ingest.chunker import make_embed_text
+from documentor.ingest.chunker import MAIN_STRATEGIES, STRATEGIES, chunk_page, make_embed_text
 from documentor.ingest.loader import load_pages
 from documentor.retrieval.bm25 import build_and_save, index_path
 from documentor.retrieval.dense import get_store
 
-STRATEGIES = ["recursive", "parent_child"]
-
 
 def sanity_check(store, strategy: str, page: dict, cfg: dict) -> int:
     """Re-chunk one page: the embed_text rebuilt from Chroma must match the chunker's, id for id."""
-    if strategy == "recursive":
-        chunks = chunker.chunk_recursive(page, cfg)
-    else:
-        chunks = chunker.chunk_parent_child(page, cfg)[0]
+    chunks = chunk_page(page, strategy, cfg)[0]
     stored = {c["id"]: c for c in store.by_ids([c["id"] for c in chunks])}
     prepend = cfg["chunking"]["prepend_headings"]
     for chunk in chunks:
@@ -31,10 +26,10 @@ def sanity_check(store, strategy: str, page: dict, cfg: dict) -> int:
 def main() -> None:
     cfg = load_config()
     ap = argparse.ArgumentParser(description="Build the BM25 indexes from the chunks stored in Chroma.")
-    ap.add_argument("--strategy", choices=STRATEGIES + ["both"], default="both")
+    ap.add_argument("--strategy", choices=[*STRATEGIES, "both"], default="both")
     ap.add_argument("--languages", default=",".join(cfg["corpus"]["languages"]))
     args = ap.parse_args()
-    strategies = STRATEGIES if args.strategy == "both" else [args.strategy]
+    strategies = MAIN_STRATEGIES if args.strategy == "both" else [args.strategy]
     languages = [lang.strip() for lang in args.languages.split(",") if lang.strip()]
     model = cfg["embedding"]["model"]
     commit = json.loads(resolve("data/raw/manifest.json").read_text())["commit"]
