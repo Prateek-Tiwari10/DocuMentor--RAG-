@@ -14,6 +14,7 @@ corpus:
 
 embedding:
   model: BAAI/bge-m3
+  revision: 5617a9f61b028005a4858fdac845db406aefb181   # the commit the index was built with; the Docker image ships this one
   fast_model: sentence-transformers/all-MiniLM-L6-v2
   tokenizer: BAAI/bge-m3
   batch_size: 16
@@ -90,6 +91,7 @@ llm:
   max_completion_tokens: 1500    # includes reasoning tokens
   timeout_s: 60
   max_retries: 5
+  max_retry_wait_s: null         # null = always wait; the web API sets a cap so a per-day limit fails fast
   tpm_limit: 8000                # free plan; raise if your org limit is higher
   cache: true
   cache_path: data/cache/llm

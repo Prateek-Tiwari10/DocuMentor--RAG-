@@ -158,7 +158,8 @@ class GroqLLM:
                     print("model retired or renamed — update llm.model in config")
                 raise
             attempt += 1
-            if attempt > self.cfg["max_retries"]:
+            cap = self.cfg.get("max_retry_wait_s")
+            if attempt > self.cfg["max_retries"] or (cap is not None and delay > cap):
                 raise err
             sleep_start = time.perf_counter()
             self.sleep(delay)

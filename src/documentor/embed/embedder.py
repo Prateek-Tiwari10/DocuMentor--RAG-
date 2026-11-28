@@ -9,12 +9,12 @@ def resolve_device(device: str) -> str:
 
 
 class Embedder:
-    def __init__(self, model_name: str, device: str = "auto", batch_size: int = 16):
+    def __init__(self, model_name: str, device: str = "auto", batch_size: int = 16, revision: str | None = None):
         self.model_name = model_name
         self.device = resolve_device(device)
         self.batch_size = batch_size
-        print(f"Embedder: model={model_name} device={self.device}")
-        self.model = SentenceTransformer(model_name, device=self.device)
+        print(f"Embedder: model={model_name} revision={revision or 'default'} device={self.device}")
+        self.model = SentenceTransformer(model_name, device=self.device, revision=revision)
         if self.device == "cuda":
             self.model.half()  # bge-m3 in fp32 is tight on a 4 GB GPU
 

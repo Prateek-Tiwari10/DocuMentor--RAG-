@@ -1,18 +1,6 @@
 import chromadb
 
-SKIP_FIELDS = {"text", "embed_text"}
-
-
-def to_metadata(chunk: dict) -> dict:
-    meta = {}
-    for key, value in chunk.items():
-        if key in SKIP_FIELDS or value is None:
-            continue
-        if isinstance(value, list):
-            value = " > ".join(value)
-        if isinstance(value, (str, int, float, bool)):
-            meta[key] = value
-    return meta
+from documentor.store.base import to_metadata
 
 
 class ChromaStore:

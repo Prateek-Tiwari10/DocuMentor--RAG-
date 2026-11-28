@@ -3,7 +3,7 @@ import warnings
 
 from qdrant_client import QdrantClient, models
 
-from documentor.store.chroma_store import to_metadata
+from documentor.store.base import to_metadata
 
 _clients: dict[str, QdrantClient] = {}
 

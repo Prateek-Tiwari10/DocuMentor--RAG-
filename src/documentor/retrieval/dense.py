@@ -13,7 +13,8 @@ RESULT_FIELDS = ("page_slug", "language", "url", "title", "heading_path", "token
 @lru_cache(maxsize=2)
 def get_embedder(model: str) -> Embedder:
     emb = load_config()["embedding"]
-    return Embedder(model, emb["device"], emb["batch_size"])
+    revision = emb.get("revision") if model == emb["model"] else None
+    return Embedder(model, emb["device"], emb["batch_size"], revision=revision)
 
 
 @lru_cache(maxsize=4)

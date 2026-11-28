@@ -3,6 +3,19 @@ from typing import Protocol
 from documentor.config import resolve
 
 BACKENDS = ("chroma", "qdrant")
+SKIP_FIELDS = {"text", "embed_text"}
+
+
+def to_metadata(chunk: dict) -> dict:
+    meta = {}
+    for key, value in chunk.items():
+        if key in SKIP_FIELDS or value is None:
+            continue
+        if isinstance(value, list):
+            value = " > ".join(value)
+        if isinstance(value, (str, int, float, bool)):
+            meta[key] = value
+    return meta
 
 
 class VectorStore(Protocol):
