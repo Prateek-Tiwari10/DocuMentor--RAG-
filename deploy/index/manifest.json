@@ -1,0 +1,16 @@
+{
+  "collection": "recursive__BAAI-bge-m3",
+  "strategy": "recursive",
+  "model": "BAAI/bge-m3",
+  "model_revision": "5617a9f61b028005a4858fdac845db406aefb181",
+  "corpus_commit": "2caf896b09c0041dcbac0943774fb88c385314af",
+  "chunks": {
+    "python": 599,
+    "js": 562
+  },
+  "bm25": {
+    "python": "recursive__BAAI-bge-m3__python.json",
+    "js": "recursive__BAAI-bge-m3__js.json"
+  },
+  "exported_at": "2026-11-28T10:46:17"
+}

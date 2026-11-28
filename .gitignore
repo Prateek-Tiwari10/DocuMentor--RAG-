@@ -13,3 +13,6 @@ tests/
 # Local review copies
 reviewed code/
 eval.zip
+
+# Qdrant local-mode lock file
+deploy/index/qdrant/.lock
