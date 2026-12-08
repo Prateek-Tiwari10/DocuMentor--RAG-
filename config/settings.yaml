@@ -114,10 +114,20 @@ logging:
 
 evaluation:
   judge_candidates: [openai/gpt-oss-20b, openai/gpt-oss-120b]
-  judge_model: openai/gpt-oss-120b              # set by Step 4 calibration
-  judge_base_url: https://api.groq.com/openai/v1
+  judge_provider: openai          # Phase 9: generator judge on OpenAI; the answer model stays on Groq
+  judge_model: gpt-6-luna
+  judge_base_url: null              # OpenAI default endpoint
+  judge_price_per_1m: {input: 0.10, output: 0.50}
+  judge_max_cost_usd: 2.00          # hard stop for the whole phase; the account balance is $2.50
+  judge_concurrency: 4
+  judge_fallback_model: gpt-6.1-terra   # used only if Step 4 marks 2 or 3 metrics uncalibrated
+  judge_fallback_price_per_1m: {input: 1.00, output: 5.00}
+  judge_citation_max_tokens: 4000
+  judge_cache_path: data/cache/judge
+  judge_spend_path: data/cache/judge/spend.json
+  reference_grades: eval/review/reference_grades_{version}.csv
   judge_reasoning_effort: low    # if the RAGAS LLM wrapper can pass it through
-  judge_max_tokens: 3000         # 2048 truncated long closed-book answers; prompt + this must stay under judge_tpm_limit
+  judge_max_tokens: 3000         # at least 2,000; RAGAS sends it as max_completion_tokens for gpt-6 models
   judge_temperature: 0
   judge_max_retries: 6
   judge_tpm_limit: 8000          # per-minute limit; waits, never stops the run
