@@ -220,6 +220,8 @@ The labels are the Phase 2 grades: Prateek graded the closed-book answers himsel
 
 ### Results
 
+**Previous run (dense retrieval).** [Phase 8](#phase-8--generator-evaluation-on-golden-set-v2) re-measures the generator on golden set v2 with hybrid retrieval.
+
 Baseline run on 2026-11-07, `recursive`, dense retrieval (the default at the time), 30 golden and 5 out-of-scope questions. To save Groq budget, this run scored faithfulness only. The other three RAGAS metrics, closed-book RAGAS and `parent_child` answers were skipped.
 
 | Config | Faithfulness | Citation validity | Citation coverage | Refusal correctness | R@5 / MRR | Tokens per answer | p50 generate ms |
@@ -668,3 +670,111 @@ python scripts/eval_chunking.py --review 10                          # print 10 
 - `src/documentor/evaluation/golden_v2.py` loads and validates golden set v2.
 - `src/documentor/evaluation/units.py` maps each strategy's units to page offsets.
 - `scripts/eval_chunking.py` runs the comparison.
+
+## Phase 8 — Generator evaluation on golden set v2
+
+The Phase 3 generator numbers came from 30 questions and dense retrieval. Phase 8 re-tests the generator on golden set v2 (60 Python questions, 88 evidence facets) plus the 5 out-of-scope questions, with today's production pipeline unchanged: `recursive · hybrid`, top 5, at most 3,000 tokens of context, `openai/gpt-oss-120b`.
+
+The first run uses code checks only, with no LLM judge. Every context block is placed on the same character ruler as the gold quotes, as in Phase 7, so the run can tell whether the model **received** the evidence and whether it **cited** it.
+
+### Metrics
+
+| Metric | Definition |
+|---|---|
+| Context evidence recall | Facets covered by all the context blocks ÷ facets. Did the model get the evidence? |
+| Cited evidence recall | Facets covered by the cited blocks only ÷ facets. Did it use and cite the evidence? |
+| Citation precision | Cited blocks that overlap a gold quote ÷ cited blocks (answers with at least one citation) |
+| Citation validity | Share of answered questions with no `[n]` pointing at a block that doesn't exist |
+| Section citation coverage | Share of answered questions that cite the expected section (the Phase 3 metric) |
+| Ungrounded API rate | Share of answers whose code imports a module or uses a CamelCase name that appears nowhere in the context. Standard-library names, builtins and names the answer defines are skipped. |
+| Refusals | All 5 out-of-scope questions should be refused, and none of the 60 in-scope ones |
+
+Each in-scope question gets one outcome:
+
+- `complete`: the cited blocks cover every facet.
+- `partial`: some facets are cited, but not all.
+- `generator_miss`: a facet was in the context, but no cited block covers one, or the model refused.
+- `retrieval_miss`: no facet was in the context.
+
+A facet counts as covered when the blocks hold at least half of one of its quotes, the same 0.5 rule as Phase 7.
+
+### Results
+
+Run on 2026-12-08: 65 answers (63 new, 2 from the cache) using 140,532 Groq tokens, within one day's free quota. Corpus 2caf896.
+
+| Metric | All (60) | Single-facet (34) | Multi-facet (26) | Identifier (22) | Other (38) | golden-v1 (30) | v2 new (30) |
+|---|---|---|---|---|---|---|---|
+| Answered | 58 | 33 | 25 | 22 | 36 | 29 | 29 |
+| Context evidence recall | 0.867 | 0.882 | 0.846 | 0.977 | 0.803 | 0.833 | 0.900 |
+| Cited evidence recall | 0.750 | 0.735 | 0.769 | 0.818 | 0.711 | 0.750 | 0.750 |
+| Citation precision | 0.715 | 0.688 | 0.750 | 0.786 | 0.672 | 0.753 | 0.679 |
+| Citation validity | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
+| Section citation coverage | 0.897 | 0.879 | 0.920 | 0.909 | 0.889 | 0.862 | 0.931 |
+| Ungrounded API rate (answered) | 0.034 | 0.030 | 0.040 | 0.000 | 0.056 | 0.069 | 0.000 |
+| complete | 42 | 25 | 17 | 17 | 25 | 22 | 20 |
+| partial | 6 | 0 | 6 | 2 | 4 | 1 | 5 |
+| generator_miss | 8 | 5 | 3 | 3 | 5 | 3 | 5 |
+| retrieval_miss | 4 | 4 | 0 | 0 | 4 | 4 | 0 |
+
+- **Refusals:** all 5 out-of-scope questions are refused. There are 2 false refusals: q05 (no facet in the context, so a retrieval cause) and q52 (the evidence was there, so a generator cause).
+- **Cost and speed:** 1,931 prompt and 316 completion tokens per answer (30 of them reasoning), 2,247 in total. Generation takes 1,276 ms at p50 and 2,592 ms at p95.
+- **Ungrounded API names**, checked one by one:
+  - q25 imports `SEND` from `langgraph.graph` and calls `await SEND(...)`. That is invented: the real API is `Send`, used differently.
+  - q02 uses `HumanMessage`, `AIMessage` and `langchain_core.messages.utils`. They are real LangChain APIs, but they aren't in the context.
+  - `END` in q25 is real, but the context only has lowercase "end".
+  - So 1 of the 42 answers with code contains an invented API.
+
+### Old vs new (30 golden-v1 questions)
+
+The old run is Phase 3 (`eval/baselines/phase3.json`) and the new one is this run. Old: dense retrieval · new: hybrid.
+
+| Metric | Old | New |
+|---|---|---|
+| Citation validity | 1.000 | 1.000 |
+| Section citation coverage | 0.821 (23 of 28) | 0.862 (25 of 29) |
+| False refusals | q07, x04 | q05 |
+| Tokens per answer | 2,145 | 2,178 |
+| p50 generate ms | 1,163 | 1,068 |
+
+Paired bootstrap over the 30 questions (10,000 resamples, seed 0):
+
+| Per question | Δ (new − old) | 95% CI | |
+|---|---|---|---|
+| Expected section cited (a refusal counts as 0) | +0.067 | [−0.100, +0.233] | within noise |
+| False refusal | −0.033 | [−0.167, +0.067] | within noise |
+
+Hybrid retrieval fixed both old false refusals: q07 is now answered and cites its expected section, and x04 is answered from a block that covers the same fact. But q05 is now refused (its section ranks 11th in hybrid search), so neither change is clear on 30 questions.
+
+### Findings
+
+- **The model gets the evidence more often than it cites it.** The evidence reached the model for 0.867 of facets, but the cited blocks cover only 0.750.
+- **The gap comes from the 8 generator misses, and only one of them is a model ignoring its evidence:**
+  - **3 answers have no citations at all** (q17, q20, q36). The content matches the context.
+  - **4 cite a neighbouring block** instead of the one holding the quote (q03, q32, q34, q53).
+  - **1 refuses despite the evidence** (q52).
+  - Citation validity can't catch the uncited answers, because it only checks the citations that are present.
+- **Example `generator_miss` (q52):** "How do I build a loop where one LLM writes a draft and another one grades it?" Block 1 was *Workflows and agents > Evaluator-optimizer*, which holds the quote "one LLM call creates a response and the other evaluates…", yet the model replied that it couldn't find this in the docs.
+- **Example `complete` multi-facet answer (q31):** "From a node inside a subgraph, how do I jump to a node in the parent graph, and what do I need if both graphs share the key?" The answer gives `Command(goto=..., graph=Command.PARENT)` and says that a shared key needs a reducer in the parent state. Both claims cite block 1, which holds both facets (citation precision 1.0).
+- **Facet scores are a lower bound.** x04 is counted as `retrieval_miss`, but its answer is right: block 4 (*Checkpointers > Durability modes*) describes `DeltaChannel` and `langgraph>=1.2`, and the model cited it. The gold quote is on another page, and exact-substring matching doesn't credit the copy. q01 and x02 are the two questions that Phase 7 already flagged for the same reason.
+- **Identifier questions are easiest:** they reach 0.977 context recall with no ungrounded names. Other questions get less of their evidence into the context (0.803).
+- **Weak spots:**
+  - 40 of the 60 questions are `verified: false`: no person has checked them or their facets yet.
+  - The ungrounded names above were checked by Claude, not by a person.
+  - One run at temperature 0.5 is a single sample.
+
+**Faithfulness** (RAGAS, the same uncalibrated `gpt-oss-120b` judge as Phase 3) is not run yet. It will score these saved answers, the 30 golden-v1 questions first, so it can be compared with the old 0.938.
+
+### Run
+
+```bash
+python scripts/eval_generation.py --golden eval/golden_retrieval.jsonl   # Day 1: 65 answers, code metrics only
+python scripts/eval_generation.py --faithfulness --ids v1                # Day 2: RAGAS faithfulness on saved answers
+python scripts/eval_generation.py --faithfulness --ids v2                # a later day
+```
+
+After 3 new answers, Day 1 prints the measured tokens per answer and stops if the projected total is over 185K tokens. If Groq's daily limit is hit, both modes exit with code 3 and print when to rerun. A rerun resumes from the LLM and RAGAS caches. Day 2 never regenerates answers: it reads them from the newest `eval/results/generation_*.json` and adds its scores to that file. The summary goes to `eval/baselines/generation_v2.json`.
+
+### Layout
+
+- `src/documentor/evaluation/answer_metrics.py` has the evidence recall, citation precision, outcome and ungrounded-API checks.
+- `scripts/eval_generation.py` runs Day 1 and Day 2 and the old-vs-new comparison.
