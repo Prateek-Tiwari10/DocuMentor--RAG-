@@ -90,14 +90,6 @@ python scripts/ask.py "How do I add memory to a StateGraph?" --show-context
 python scripts/ask.py "How do I add memory to a StateGraph?" --language js
 ```
 
-To evaluate:
-
-```bash
-python scripts/eval_answers.py                 # RAG answers + automatic metrics + score calibration
-python scripts/eval_answers.py --closed-book   # same questions, no retrieved docs
-python scripts/eval_answers.py --summarize eval/results/phase2_<stamp>_review.md
-```
-
 ### Results
 
 All results below are from 2026-11-03, on 20 verified golden questions and 5 out-of-scope questions. `x01`–`x05` are the only questions tagged `post_cutoff: true`, each dated from the LangGraph changelog.
@@ -121,49 +113,8 @@ All results below are from 2026-11-03, on 20 verified golden questions and 5 out
 | x03 (graceful shutdown) | 12 | hit at 4 |
 | x04 (DeltaChannel) | >50 | hit at 4 |
 
-#### Automatic metrics
-
-Answers use the `recursive` strategy:
-
-| Metric | Result |
-|---|---|
-| Answered (in-scope) | 90% (18 of 20) |
-| Expected source cited | 70% (14 of 20) |
-| Retrieved but not cited | q03 |
-| Uncited answers | 0 |
-| Invalid citations | 0 |
-| Refusal accuracy (out-of-scope) | 100% (5 of 5) |
-| Refused in-scope questions | q07, x04 |
-| Mean tokens in / out | 1,915 / 218 |
-
-Calibration: in-scope and out-of-scope top-1 scores overlap (lowest in-scope 0.574, highest out-of-scope 0.651), so `generation.min_score` stays off.
-
-#### Latency
-
-All 25 questions, with no cache hits:
-
-| Measure | With waiting | Without waiting |
-|---|---|---|
-| p50 | 1,601 ms | 1,212 ms |
-| p95 | 58,929 ms | 2,372 ms |
-
-Waiting means rate-limiter pauses and retry sleeps, recorded as `wait_ms`. It averaged 18,399 ms per question, against 1,247 ms of generation (`generate_ms`) and 546 ms of retrieval. The first question also loads the embedding model, which took about 12 s and accounts for most of the retrieval average.
-
-#### Answer grades
-
-Grades from the review sheet: Y = correct and runnable, P = partly right or missing a key step, N = wrong or uses an API that doesn't exist.
-
-All grades are by Prateek, who graded the closed-book answers and the q07 and x04 RAG answers directly. For the other 18 RAG answers, Claude drafted a grade by comparing each answer with its documentation section, without running the code, and Prateek reviewed every draft on 2026-11-05, keeping 12 and changing 6.
-
-| Group | RAG Y | RAG P | RAG N | Closed-book Y | Closed-book P | Closed-book N | Closed-book outdated or invented API |
-|---|---|---|---|---|---|---|---|
-| All (20) | 9 | 8 | 3 | 0 | 1 | 19 | 19 |
-| `post_cutoff: true` (5) | 1 | 3 | 1 | 0 | 0 | 5 | 5 |
-| Untagged (15) | 8 | 5 | 2 | 0 | 1 | 14 | 14 |
-
 ### Findings
 
-- **q07 and x04 are retrieval misses, refused because retrieval missed the section; graded N.** The expected section isn't in either context, so refusing was the right response to what the model saw. The metric still counts them as unanswered in-scope questions. The fix belongs in retrieval, not generation.
 - **GPT-OSS writes its own citation format.** It often cites as `【1】` or `【1†L1-L7】` instead of `[1]`, and the first parser discarded those, so correct citations counted as missing. The parser now accepts both forms and rewrites them to `[n]`. The prompt now asks for `[n]` in the prose and never inside code, but 6 of 25 responses still used `【n】`, so the parser fix is needed as well.
 - **`parent_child` finds more, `recursive` ranks better.** `parent_child` reaches R@5 0.90 against 0.75 for `recursive`, including q14, x03 and x04, but it returns about 74% more tokens and has a lower MRR.
 
@@ -184,69 +135,15 @@ LLM responses are cached on disk in `data/cache/llm/`, keyed on the model, messa
 
 ## Phase 3 — Evaluation
 
-Phase 3 adds a repeatable evaluation harness. One command scores retrieval, answers and refusals on a 30-question golden set, saves a baseline, and compares later runs against it. The judge for the LLM-scored metrics is `openai/gpt-oss-120b` on Groq, called through RAGAS.
-
-### Metrics
-
-| Metric | What it measures | Computed by |
-|---|---|---|
-| Faithfulness | Share of an answer's claims supported by the retrieved context | RAGAS 0.4.3 |
-| Answer correctness | Agreement with the reference answer | RAGAS 0.4.3 |
-| Answer relevancy | Whether the answer addresses the question | RAGAS 0.4.3 |
-| Context precision | Whether useful blocks rank above useless ones (reference-based) | RAGAS 0.4.3 |
-| Citation validity | Every `[n]` points at a block that exists | Own code (`evaluation/metrics.py`) |
-| Citation coverage | The answer cites the expected section | Own code |
-| Refusal correctness | Out-of-scope questions refused, in-scope ones answered | Own code |
-| Recall@k and MRR | The expected section is retrieved, and how high | Own code |
-
-RAGAS scores only answered in-scope questions. A refusal is scored by refusal correctness instead. RAGAS and its dependencies are in `requirements-eval.txt`, separate from the app's `requirements.txt`.
+Phase 3 adds a repeatable evaluation harness and grows the golden set to 30 questions. Its answer scores are replaced by the [Generator evaluation](#generator-evaluation) section.
 
 ### Golden set
 
 `eval/mini_golden.jsonl` now has 30 questions, each with a short `reference` answer that `build_golden.py` checks against its section (`auto_checked: true`). The 10 new questions, q16–q25, cover error codes, deployment config, testing, tracing and two `post_cutoff: true` features (q19 and q20) dated from the LangGraph changelog. They are marked `verified: false` because Claude wrote them and no person has checked them yet. Every new question's retrieval rank was recorded before it was added, and no question was chosen or reworded because of its rank.
 
-### Judge calibration
-
-`calibrate_judge.py` scores the Phase 2 graded answers with each candidate judge, searches for the answer-correctness cut-offs that best match the human Y/P/N grades, and trusts the judge only at ≥ 80% agreement and Cohen's kappa ≥ 0.60.
-
-| Judge | Cut-offs (Y / P) | Agreement | Kappa | Answers |
-|---|---|---|---|---|
-| `openai/gpt-oss-120b` | 0.80 / 0.70 | 71% | 0.50 | 38 |
-| `openai/gpt-oss-20b` | 0.85 / 0.75 | 66% | 0.42 | 35 (3 refused to score) |
-
-Neither judge reaches the bar, so `calibrated: false`. `gpt-oss-120b` is kept as the judge because it agrees more often and never refused to score. Agreement splits sharply by answer type: 95% on the 20 closed-book answers, which are almost all N, but only 44% (kappa 0.10) on the 18 answered RAG answers. Answer correctness is therefore reported but not used for any decision.
-
-The labels are the Phase 2 grades: Prateek graded the closed-book answers himself, and for the RAG answers he reviewed Claude's drafts. At 38 answers, one disagreement moves agreement by about 2.6 points.
-
-### Results
-
-**Previous run (dense retrieval).** [Phase 8](#phase-8--generator-evaluation-on-golden-set-v2) re-measures the generator on golden set v2 with hybrid retrieval.
-
-Baseline run on 2026-11-07, `recursive`, dense retrieval (the default at the time), 30 golden and 5 out-of-scope questions. To save Groq budget, this run scored faithfulness only. The other three RAGAS metrics, closed-book RAGAS and `parent_child` answers were skipped.
-
-| Config | Faithfulness | Citation validity | Citation coverage | Refusal correctness | R@5 / MRR | Tokens per answer | p50 generate ms |
-|---|---|---|---|---|---|---|---|
-| recursive | 0.938 | 1.000 | 0.821 (23 of 28) | 5/5 out-of-scope refused, 2 false refusals (q07, x04) | 0.83 / 0.739 | 2,145 | 1,163 |
-
-- **Faithfulness:** 19 of 28 answers score 1.0. The lowest are q12 and q25 at 0.57, and q11 at 0.80.
-- **Citation coverage misses:** q03, q05, q14, x03 and q21 answered without citing their expected section.
-- **Reproducible:** rerunning from the cache with `--compare` against the baseline showed no changes.
-- **Cost:** 145,782 judge tokens and 74,473 answer tokens, spread over two days of Groq's free daily budget.
-
 ### Strategy decision
 
 The default stays `recursive`. The answer-level comparison with `parent_child` was deferred to Phase 4, after the reranker. The evidence so far is retrieval only: `parent_child` finds more (R@5 0.90 against 0.75 on the 20-question set) but returns about 75% more tokens.
-
-### RAG vs closed-book
-
-From the Phase 2 human grades, not from the judge:
-
-| Group | RAG Y / P / N | Closed-book Y / P / N |
-|---|---|---|
-| All questions (20) | 9 / 8 / 3 | 0 / 1 / 19 |
-| `post_cutoff: true` (5) | 1 / 3 / 1 | 0 / 0 / 5 |
-
-19 of 20 closed-book answers used an outdated or invented API.
 
 ### Run
 
@@ -671,110 +568,15 @@ python scripts/eval_chunking.py --review 10                          # print 10 
 - `src/documentor/evaluation/units.py` maps each strategy's units to page offsets.
 - `scripts/eval_chunking.py` runs the comparison.
 
-## Phase 8 — Generator evaluation on golden set v2
+## Generator evaluation
 
-The Phase 3 generator numbers came from 30 questions and dense retrieval. Phase 8 re-tests the generator on golden set v2 (60 Python questions, 88 evidence facets) plus the 5 out-of-scope questions, with today's production pipeline unchanged: `recursive · hybrid`, top 5, at most 3,000 tokens of context, `openai/gpt-oss-120b`.
+### Approach
 
-The first run uses code checks only, with no LLM judge. Every context block is placed on the same character ruler as the gold quotes, as in Phase 7, so the run can tell whether the model **received** the evidence and whether it **cited** it.
+Answers are scored by an LLM judge (gpt-6-luna) with RAGAS faithfulness and answer relevancy, plus an ALCE-style citation check. The judge is validated against independent reference grades from a second model family (Claude) on 30 random answers, graded blind.
 
-### Metrics
-
-| Metric | Definition |
-|---|---|
-| Context evidence recall | Facets covered by all the context blocks ÷ facets. Did the model get the evidence? |
-| Cited evidence recall | Facets covered by the cited blocks only ÷ facets. Did it use and cite the evidence? |
-| Citation precision | Cited blocks that overlap a gold quote ÷ cited blocks (answers with at least one citation) |
-| Citation validity | Share of answered questions with no `[n]` pointing at a block that doesn't exist |
-| Section citation coverage | Share of answered questions that cite the expected section (the Phase 3 metric) |
-| Ungrounded API rate | Share of answers whose code imports a module or uses a CamelCase name that appears nowhere in the context. Standard-library names, builtins and names the answer defines are skipped. |
-| Refusals | All 5 out-of-scope questions should be refused, and none of the 60 in-scope ones |
-
-Each in-scope question gets one outcome:
-
-- `complete`: the cited blocks cover every facet.
-- `partial`: some facets are cited, but not all.
-- `generator_miss`: a facet was in the context, but no cited block covers one, or the model refused.
-- `retrieval_miss`: no facet was in the context.
-
-A facet counts as covered when the blocks hold at least half of one of its quotes, the same 0.5 rule as Phase 7.
-
-### Results
-
-Run on 2026-12-08: 65 answers (63 new, 2 from the cache) using 140,532 Groq tokens, within one day's free quota. Corpus 2caf896.
-
-| Metric | All (60) | Single-facet (34) | Multi-facet (26) | Identifier (22) | Other (38) | golden-v1 (30) | v2 new (30) |
-|---|---|---|---|---|---|---|---|
-| Answered | 58 | 33 | 25 | 22 | 36 | 29 | 29 |
-| Context evidence recall | 0.867 | 0.882 | 0.846 | 0.977 | 0.803 | 0.833 | 0.900 |
-| Cited evidence recall | 0.750 | 0.735 | 0.769 | 0.818 | 0.711 | 0.750 | 0.750 |
-| Citation precision | 0.715 | 0.688 | 0.750 | 0.786 | 0.672 | 0.753 | 0.679 |
-| Citation validity | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 |
-| Section citation coverage | 0.897 | 0.879 | 0.920 | 0.909 | 0.889 | 0.862 | 0.931 |
-| Ungrounded API rate (answered) | 0.034 | 0.030 | 0.040 | 0.000 | 0.056 | 0.069 | 0.000 |
-| complete | 42 | 25 | 17 | 17 | 25 | 22 | 20 |
-| partial | 6 | 0 | 6 | 2 | 4 | 1 | 5 |
-| generator_miss | 8 | 5 | 3 | 3 | 5 | 3 | 5 |
-| retrieval_miss | 4 | 4 | 0 | 0 | 4 | 4 | 0 |
-
-- **Refusals:** all 5 out-of-scope questions are refused. There are 2 false refusals: q05 (no facet in the context, so a retrieval cause) and q52 (the evidence was there, so a generator cause).
-- **Cost and speed:** 1,931 prompt and 316 completion tokens per answer (30 of them reasoning), 2,247 in total. Generation takes 1,276 ms at p50 and 2,592 ms at p95.
-- **Ungrounded API names**, checked one by one:
-  - q25 imports `SEND` from `langgraph.graph` and calls `await SEND(...)`. That is invented: the real API is `Send`, used differently.
-  - q02 uses `HumanMessage`, `AIMessage` and `langchain_core.messages.utils`. They are real LangChain APIs, but they aren't in the context.
-  - `END` in q25 is real, but the context only has lowercase "end".
-  - So 1 of the 42 answers with code contains an invented API.
-
-### Old vs new (30 golden-v1 questions)
-
-The old run is Phase 3 (`eval/baselines/phase3.json`) and the new one is this run. Old: dense retrieval · new: hybrid.
-
-| Metric | Old | New |
-|---|---|---|
-| Citation validity | 1.000 | 1.000 |
-| Section citation coverage | 0.821 (23 of 28) | 0.862 (25 of 29) |
-| False refusals | q07, x04 | q05 |
-| Tokens per answer | 2,145 | 2,178 |
-| p50 generate ms | 1,163 | 1,068 |
-
-Paired bootstrap over the 30 questions (10,000 resamples, seed 0):
-
-| Per question | Δ (new − old) | 95% CI | |
+| Metric | Score | Answers scored | Judge vs reference (agreement, kappa) |
 |---|---|---|---|
-| Expected section cited (a refusal counts as 0) | +0.067 | [−0.100, +0.233] | within noise |
-| False refusal | −0.033 | [−0.167, +0.067] | within noise |
-
-Hybrid retrieval fixed both old false refusals: q07 is now answered and cites its expected section, and x04 is answered from a block that covers the same fact. But q05 is now refused (its section ranks 11th in hybrid search), so neither change is clear on 30 questions.
-
-### Findings
-
-- **The model gets the evidence more often than it cites it.** The evidence reached the model for 0.867 of facets, but the cited blocks cover only 0.750.
-- **The gap comes from the 8 generator misses, and only one of them is a model ignoring its evidence:**
-  - **3 answers have no citations at all** (q17, q20, q36). The content matches the context.
-  - **4 cite a neighbouring block** instead of the one holding the quote (q03, q32, q34, q53).
-  - **1 refuses despite the evidence** (q52).
-  - Citation validity can't catch the uncited answers, because it only checks the citations that are present.
-- **Example `generator_miss` (q52):** "How do I build a loop where one LLM writes a draft and another one grades it?" Block 1 was *Workflows and agents > Evaluator-optimizer*, which holds the quote "one LLM call creates a response and the other evaluates…", yet the model replied that it couldn't find this in the docs.
-- **Example `complete` multi-facet answer (q31):** "From a node inside a subgraph, how do I jump to a node in the parent graph, and what do I need if both graphs share the key?" The answer gives `Command(goto=..., graph=Command.PARENT)` and says that a shared key needs a reducer in the parent state. Both claims cite block 1, which holds both facets (citation precision 1.0).
-- **Facet scores are a lower bound.** x04 is counted as `retrieval_miss`, but its answer is right: block 4 (*Checkpointers > Durability modes*) describes `DeltaChannel` and `langgraph>=1.2`, and the model cited it. The gold quote is on another page, and exact-substring matching doesn't credit the copy. q01 and x02 are the two questions that Phase 7 already flagged for the same reason.
-- **Identifier questions are easiest:** they reach 0.977 context recall with no ungrounded names. Other questions get less of their evidence into the context (0.803).
-- **Weak spots:**
-  - 40 of the 60 questions are `verified: false`: no person has checked them or their facets yet.
-  - The ungrounded names above were checked by Claude, not by a person.
-  - One run at temperature 0.5 is a single sample.
-
-**Faithfulness** (RAGAS, the same uncalibrated `gpt-oss-120b` judge as Phase 3) is not run yet. It will score these saved answers, the 30 golden-v1 questions first, so it can be compared with the old 0.938.
-
-### Run
-
-```bash
-python scripts/eval_generation.py --golden eval/golden_retrieval.jsonl   # Day 1: 65 answers, code metrics only
-python scripts/eval_generation.py --faithfulness --ids v1                # Day 2: RAGAS faithfulness on saved answers
-python scripts/eval_generation.py --faithfulness --ids v2                # a later day
-```
-
-After 3 new answers, Day 1 prints the measured tokens per answer and stops if the projected total is over 185K tokens. If Groq's daily limit is hit, both modes exit with code 3 and print when to rerun. A rerun resumes from the LLM and RAGAS caches. Day 2 never regenerates answers: it reads them from the newest `eval/results/generation_*.json` and adds its scores to that file. The summary goes to `eval/baselines/generation_v2.json`.
-
-### Layout
-
-- `src/documentor/evaluation/answer_metrics.py` has the evidence recall, citation precision, outcome and ungrounded-API checks.
-- `scripts/eval_generation.py` runs Day 1 and Day 2 and the old-vs-new comparison.
+| Faithfulness | pending | | |
+| Answer relevance | pending | | |
+| Citation support | pending | | |
+| Judge reliability | pending | 30 | — |
