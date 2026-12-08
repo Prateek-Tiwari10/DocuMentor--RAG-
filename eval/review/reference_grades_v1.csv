@@ -1,0 +1,31 @@
+id,supported,relevant,citations_ok,note,grader
+q03,N,Y,N,"Code compiles the graph without a checkpointer although the context says interrupt needs one, and adds an invented State(dict) and goto targets with no nodes; intro and steps uncited, only the last sentence cites [1][4]",claude-code
+q04,Y,Y,N,"Correct and fully from blocks 1-2, but the first two sentences carry no citation; only the last sentence cites [1][2]",claude-code
+q06,N,Y,N,"Code and steps match block 1, but 'any JSON-serializable payload' is a constraint the context never states (it only shows dict payloads); a single [1] on its own line at the end, so the intro, code and steps carry no citation",claude-code
+q08,Y,Y,N,"Fork with update_state then invoke(None, fork_config) exactly as block 1; one trailing [1] on its own line, intro and code uncited",claude-code
+q10,Y,Y,N,"Cause and fix match blocks 1-2, GraphRecursionError handling is in block 3; the body is uncited and a closing 'References' sentence cites [1][2], so the GraphRecursionError point never cites block 3",claude-code
+q11,Y,Y,N,"Store setup, put and search match blocks 1-3; intro and code uncited, only the closing sentence cites [1][2]",claude-code
+q13,Y,Y,N,Private-state pattern and code match blocks 1-3; everything is uncited except a lone [1][2][3] line at the end,claude-code
+q15,Y,Y,N,"Reducer fix matches block 3 (code adapted with list values); statements and code uncited, a closing parenthetical cites [3] and [1]",claude-code
+x03,N,Y,N,"RunControl/GraphDrained code matches block 4, but 'and optionally new inputs' is not in the context and block 3 says a plain input restarts from __start__ instead of resuming; only a trailing [4] line, intro and code uncited",claude-code
+x04,Y,Y,N,"DeltaChannel claims match block 4; one paragraph whose [4] sits on the last sentence only, so the first two sentences are uncited",claude-code
+x05,Y,Y,N,"GraphOutput via version='v2' exactly as block 1; intro and code uncited, only the closing sentence cites [1]",claude-code
+q16,Y,Y,N,Cause and message match block 1; three sentences with [1] only on the last,claude-code
+q18,N,Y,N,"Keys and example match blocks 1 and 4, but it says the file 'must contain at least' dependencies, graphs and env, while block 2 calls the .env file optional; bullets and code uncited, closing [1][4] only",claude-code
+q19,Y,Y,N,"stream.messages, str(message.text) and usage_metadata exactly as block 1; the first sentence cites [1] but the code block has no citation after it",claude-code
+q21,N,Y,N,"Mode table matches block 1, but 'Set the desired mode when configuring your checkpointer' is not in the context (the docs pass durability= to the execution call); only a closing 'Reference ... [1]' line",claude-code
+q22,Y,Y,N,"graph.nodes['node1'].invoke test matches block 1; intro and code uncited, [1] only on the last sentence",claude-code
+q23,Y,Y,N,"entrypoint.final(value=..., save=...) and the example match blocks 1-3; the explanation and code are uncited, only the last sentence cites [1][2][3]",claude-code
+q27,N,Y,N,"Cause and repair steps follow blocks 1-2, but it says invoke(None) 'continues from the START node' (block 2 says that only for the ToolMessage path), adds 'or an empty input' and stream_events(None), indexes get_state() like a dict, and its filter drops every AIMessage with tool_calls; steps 1-4 uncited",claude-code
+q28,Y,Y,N,"set_node_defaults with retry_policy and timeout matches blocks 1-2; intro and code uncited, only the closing sentence cites [1][2]",claude-code
+q29,Y,Y,N,"CachePolicy(ttl=120) with InMemoryCache for both APIs matches blocks 1, 2, 3 and 5; the explanation and both code blocks are uncited, a closing 'Sources' line lists [1][2][3][5]",claude-code
+q31,Y,Y,Y,"Command(goto=..., graph=Command.PARENT) and the reducer requirement both come from block 1, and both sentences cite [1]",claude-code
+q34,N,Y,N,"Overwrite usage matches block 5, but the parallel 'catch' (order nondeterministic; use Overwrite in a parallel branch) is not in the context and misses the documented rule; intro and code uncited, a closing References line cites [5] and [2]",claude-code
+q36,Y,Y,N,"subgraphs=True with the ns field (blocks 2-3) and the stream.subgraphs projection (block 4) are both from the context, but the answer has no citations at all",claude-code
+q39,Y,Y,N,EncryptedSerializer.from_pycryptodome_aes passed as serde to SqliteSaver and PostgresSaver exactly as block 1; everything is uncited except a lone [1][2] line at the end,claude-code
+q44,Y,Y,N,"RemoveMessage for the first two and REMOVE_ALL_MESSAGES match block 1; both code blocks uncited, [1] only on the closing sentence",claude-code
+q45,Y,Y,N,"Resume map {interrupt id: value} passed to Command(resume=...) matches blocks 1-2; intro, steps and code uncited, [2] only on the closing sentence",claude-code
+q48,N,Y,N,"Breaking changes and the NotRequired / add-then-remove patterns match blocks 1-3, but the opening claim that only changes to 'the node they are paused on' break threads misstates block 3 (the risk is a node the thread is about to enter); the opening sentence and the code block are uncited",claude-code
+q49,Y,Y,N,"Install, langgraph new, pip install -e, .env, langgraph dev, the Studio URL and --tunnel all come from blocks 1, 2 and 4, and in-memory mode plus LANGSMITH_TRACING=false from blocks 1 and 3; steps 1-5 are uncited and blocks 2 and 4 are never cited, [1][3] only at the end",claude-code
+q51,Y,Y,N,"Keep state raw and format prompts in the node, plus the include / don't-store rules, all from blocks 1-2; the answer is uncited except a closing sentence with [1][2]",claude-code
+q53,Y,Y,N,"Injected ToolRuntime with runtime.state and runtime.context matches blocks 1-3; the explanation and code are uncited, [3] only at the end",claude-code
