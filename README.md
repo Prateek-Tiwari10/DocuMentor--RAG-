@@ -570,7 +570,7 @@ python scripts/eval_chunking.py --review 10                          # print 10 
 
 ## Golden set v3
 
-One checked master file, `eval/golden_v3/master.jsonl`, and four datasets derived from it, one for each test layer. It covers the Python and the JS docs at corpus commit 2caf896. Only items with status `verified` reach the derived files. No scores have been measured on v3 yet.
+One checked master file, `eval/golden_v3/master.jsonl`, and four datasets derived from it, one for each test layer. It covers the Python and the JS docs at corpus commit 2caf896. Only items with status `verified` reach the derived files.
 
 | File | Tests | Rows | A row holds |
 |---|---|---|---|
@@ -583,8 +583,8 @@ One checked master file, `eval/golden_v3/master.jsonl`, and four datasets derive
 |---|---|---|
 | Answerable questions | 77 | 61 |
 | easy (difficulty) | 17 | 12 |
-| medium (difficulty) | 30 | 25 |
-| hard (difficulty) | 30 | 24 |
+| medium (difficulty) | 30 | 24 |
+| hard (difficulty) | 30 | 25 |
 | Questions to refuse (near miss / obvious) | 12 (9 / 3) | 8 (7 / 1) |
 | Judge cases (24 questions × 4 kinds of answer) | 48 | 48 |
 
@@ -595,12 +595,43 @@ One checked master file, `eval/golden_v3/master.jsonl`, and four datasets derive
 - A passage counts as evidence only if it gives the main answer when read alone. Code that merely uses the same API in passing does not count. Passages that back only part of an answer are listed in `partial_evidence.jsonl` and kept out of the fixed contexts, because citing one would be neither clearly right nor clearly wrong.
 - `scripts/build_golden_v3.py --check` proves that every quote occurs exactly once in its page, that every claim belongs to a facet, and that the key terms of each unanswerable question are absent from the docs of its language.
 - `scripts/verify_golden_v3.py` asks a second model (`qwen/qwen3.8-27b`, neither the author nor the model under test) whether the evidence states each claim, whether every extra passage answers its facet alone, and whether an unanswerable question can be answered after all. Tested first on planted errors, it caught 48 of 48 false claims without objecting to any of 24 true ones, and 6 of 7 irrelevant passages; the seventh was in fact evidence that the set had missed. It also rejected 1 of 11 good passages.
-- On the full set (315 claims, 239 extra passages, 20 refusals) it raised 23 objections. 9 were right and led to fixes in 6 items, which then passed a second check. The rest were judged wrong or minor; the 12 that remained after the second check are closed with a reason in `flag_decisions.jsonl`. 158 items are verified and 2 were rejected, with the reasons in the master file.
+- The top 5 of all three retrievers were then searched for missing labels: 765 question-passage pairs without one. The 208 that name the asked API or share much of its wording were read, the others were judged by their headings and opened when in doubt. 27 turned out to be evidence and 31 partial evidence. Comparing the labels of the Python and JS twins turned up more gaps, such as seven JS variants of one code example. All added labels together changed R@5 by at most 0.02, and hybrid stayed ahead of the other two.
+- In total (315 claims, 302 extra passages, 20 refusals) the second model raised 27 objections. 10 were right and led to fixes. The rest were judged wrong or minor; the 14 still raised by the last check are closed with a reason in `flag_decisions.jsonl`. 158 items are verified and 2 were rejected, with the reasons in the master file.
+
+### Retrieval results
+
+Run on 2026-12-31 on a Kaggle CPU machine: 138 answerable questions, the live index (recursive chunks, `BAAI/bge-m3` at 5617a9f, corpus 2caf896), no reranker. The live app uses hybrid top 5. The metrics are defined under Phase 7; "all facts" is the share of questions whose every fact is covered by the top 5.
+
+| Docs | Retriever | R@3 | R@5 | R@8 | P@5 | MRR | Span IoU@5 | All facts@5 |
+|---|---|---|---|---|---|---|---|---|
+| Python | **hybrid (live)** | 0.841 | 0.952 | 0.961 | 0.426 | 0.885 | 0.112 | 0.909 |
+| Python | dense | 0.818 | 0.881 | 0.894 | 0.369 | 0.816 | 0.108 | 0.831 |
+| Python | BM25 | 0.795 | 0.911 | 0.942 | 0.384 | 0.801 | 0.109 | 0.844 |
+| JS | **hybrid (live)** | 0.831 | 0.893 | 0.918 | 0.390 | 0.828 | 0.102 | 0.852 |
+| JS | dense | 0.732 | 0.844 | 0.910 | 0.341 | 0.679 | 0.102 | 0.820 |
+| JS | BM25 | 0.749 | 0.844 | 0.943 | 0.361 | 0.789 | 0.102 | 0.820 |
+
+Hybrid minus the other retriever (paired bootstrap over questions; **clear** means the 95% interval excludes 0):
+
+| Docs | Against | Δ R@5 | Δ P@5 | Δ reciprocal rank |
+|---|---|---|---|---|
+| Python | dense | +0.071 [+0.02, +0.14] **clear** | +0.057 [+0.03, +0.09] **clear** | +0.069 [+0.02, +0.12] **clear** |
+| Python | BM25 | +0.041 [+0.01, +0.08] **clear** | +0.042 [+0.01, +0.07] **clear** | +0.084 [+0.02, +0.15] **clear** |
+| JS | dense | +0.049 [−0.01, +0.11] | +0.049 [+0.02, +0.08] **clear** | +0.149 [+0.07, +0.23] **clear** |
+| JS | BM25 | +0.049 [−0.02, +0.13] | +0.030 [−0.01, +0.07] | +0.039 [−0.03, +0.11] |
+
+- **Hybrid stays the best setting at the live top 5.** On Python it is clearly better than both others on all three metrics. On JS it clearly beats dense on precision and MRR; its lead over BM25 there is within noise. At 8 chunks BM25 alone has the higher JS recall (0.943 vs 0.918), also within noise (hybrid minus BM25: −0.025 [−0.07, +0.02]).
+- **JS is weaker, but not clearly.** On the 58 questions that exist in both languages, hybrid R@5 is 0.905 for JS and 0.945 for Python (−0.040 [−0.11, +0.02]).
+- **5 questions get no evidence at all in the top 5:** q05, j05, j33, jx02, j60. q05 and j05 say "word by word" where the docs say "token by token"; j60 asks for "only the answer field" where the docs say "output schema".
+- **Merging the two rankings loses some evidence.** 8 of the 200 facts are in the top 5 of dense or BM25 alone but not of hybrid; 1 is found only by hybrid.
+- **Going from 5 to 8 chunks finds little more:** +0.009 recall on Python, +0.025 on JS.
+- **Not comparable with Phase 7.** On the 60 old questions the rankings are the same as on 2026-11-28, but R@5 is 0.938 here and 0.867 there, because v3 accepts more correct passages. The retriever did not change.
+- Hybrid took 392 ms (p50) and 464 ms (p95) per question on the Kaggle machine.
 
 ### Limits
 
 - No person has reviewed the set.
-- Some evidence was added after looking at what the current retriever returned for the 60 old questions, which favours this retriever over others. The other questions were only pooled with keyword search, so unlabelled passages in the first retrieval results need the same review.
+- Evidence was added after looking at what hybrid, dense and BM25 returned. That is fair between these three, but another retriever or chunking could return correct passages that have no label yet, so review its top 5 with `--unlabelled` before comparing.
 - 66 of the 69 JS items are twins of Python ones (`pair_id`), so the two languages are not independent samples.
 - Citable blocks are listed per fact, not per detail: a block can be citable for a fact and still miss a detail that another block has.
 - There is no held-out split. Prompts and settings tuned on this set will look better on it than they are.
@@ -612,6 +643,9 @@ python scripts/build_golden_v3.py --check      # validate only
 python scripts/verify_golden_v3.py             # second-model check (free Groq tier), replies are cached
 python scripts/verify_golden_v3.py --promote   # mark items without open flags as verified
 python scripts/build_golden_v3.py              # write the four datasets and meta.json
+python scripts/eval_golden_v3.py --retrieve    # run the retrievers once and save the rankings (loads bge-m3)
+python scripts/eval_golden_v3.py               # score the saved rankings, no model needed
+python scripts/eval_golden_v3.py --unlabelled  # list top-5 passages without a label
 ```
 
 `eval/golden_retrieval.jsonl` (v2) stays unchanged, so the results above can still be reproduced.
