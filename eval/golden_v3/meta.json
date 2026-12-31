@@ -1,0 +1,46 @@
+{
+  "name": "DocuMentor golden set v3",
+  "corpus_commit": "2caf896b09c0041dcbac0943774fb88c385314af",
+  "chunking": "recursive",
+  "status": {
+    "verified": 158,
+    "rejected": 2
+  },
+  "files": {
+    "retrieval": {
+      "python": 77,
+      "js": 61,
+      "total": 138
+    },
+    "generation": {
+      "python": 89,
+      "js": 69,
+      "total": 158
+    },
+    "judge": {
+      "python": 48,
+      "js": 48,
+      "total": 96
+    },
+    "pipeline": {
+      "python": 89,
+      "js": 69,
+      "total": 158
+    }
+  },
+  "expected_behavior": {
+    "answer": 138,
+    "refuse": 20
+  },
+  "difficulty": {
+    "medium": 55,
+    "hard": 54,
+    "easy": 29
+  },
+  "audit": {
+    "changed": 16,
+    "unchanged": 44,
+    "new": 98,
+    "rejected": 2
+  }
+}

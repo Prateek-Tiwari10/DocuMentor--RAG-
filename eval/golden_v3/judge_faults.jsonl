@@ -1,0 +1,24 @@
+{"base_id": "q04", "false_claims": ["`interrupt` returns `None` when it is called inside a try/except, so the node simply continues.", "Pass `catch=False` to `interrupt` to make it work inside a try/except block."]}
+{"base_id": "q07", "false_claims": ["The subgraph always runs on a separate copy of the state, so you must merge its results back by hand.", "A compiled subgraph can only be added to a parent graph once."]}
+{"base_id": "q11", "false_claims": ["`InMemoryStore` downloads a local embedding model automatically if you leave out `index`.", "Semantic search only works on namespaces with fewer than 1,000 items."]}
+{"base_id": "q14", "false_claims": ["`InMemorySaver` writes its checkpoints to a temporary file that is deleted after 24 hours.", "Calling `checkpointer.flush()` before shutdown keeps the history."]}
+{"base_id": "q15", "false_claims": ["LangGraph resolves the conflict by keeping the value from the node that was added last.", "Set `allow_conflicts=True` in `compile()` to turn the error off."]}
+{"base_id": "q21", "false_claims": ["The `\"async\"` mode skips every second checkpoint to save time.", "The `\"exit\"` mode still lets you recover from a crash in the middle of a run."]}
+{"base_id": "q22", "false_claims": ["You must recompile the graph with `test_mode=True` before you can call a single node.", "The node call saves its result to the checkpointer, so you can inspect it later."]}
+{"base_id": "q40", "false_claims": ["A store is limited to a single thread, while a checkpointer is shared by all threads.", "User preferences should be kept in the checkpointer."]}
+{"base_id": "q31", "false_claims": ["You need to pass the parent graph object to the subgraph's constructor.", "The parent state ignores updates sent from a subgraph node."]}
+{"base_id": "q25", "false_claims": ["`Send` can start at most ten workers in one step.", "Each worker's output is returned directly to the caller and never stored in the state."]}
+{"base_id": "q44", "false_claims": ["Setting `state[\"messages\"] = []` inside a node is the documented way to clear the list.", "`RemoveMessage` also deletes the messages from the LLM provider's logs."]}
+{"base_id": "x05", "false_claims": ["`GraphOutput` is returned by default, without passing any argument.", "`.interrupts` is `None` when the run finished normally."]}
+{"base_id": "j04", "false_claims": ["`interrupt` returns `undefined` inside a try/catch, so the node simply continues.", "Pass `{ rethrow: true }` to `interrupt` to make it work inside a try/catch block."]}
+{"base_id": "j06", "false_claims": ["Custom events are only delivered after the node has finished.", "`config.writer` accepts strings only, so objects must be serialized first."]}
+{"base_id": "j24", "false_claims": ["The anonymizer also deletes the matching values from the graph state and from saved checkpoints.", "Setting `LANGSMITH_REDACT=true` in the environment does the same without any code change."]}
+{"base_id": "j16", "false_claims": ["Arrays are allowed as return values if the state has a single key.", "Set `strict: false` in `compile` to disable this check."]}
+{"base_id": "j19", "false_claims": ["Token usage is only available after calling `graph.getUsage()`.", "The `v3` stream events contain at most the last 100 tokens of each reply."]}
+{"base_id": "j23", "false_claims": ["The `save` value is returned to the caller together with `value`.", "`entrypoint.final` works only without a checkpointer."]}
+{"base_id": "j30", "false_claims": ["`goto` can only point to a node that already has a static edge from this node.", "The `ends` parameter is optional and only changes the node's color in the diagram."]}
+{"base_id": "j34", "false_claims": ["`Overwrite` deletes the state key completely until the next run.", "`Overwrite` only works on fields that hold numbers."]}
+{"base_id": "j37", "false_claims": ["Per-thread subgraphs forget their history after each call by default when this option is set.", "Up to four parallel calls to the same per-thread subgraph are supported."]}
+{"base_id": "j47", "false_claims": ["`getPreviousState()` returns the state of the most recent run on any thread.", "It throws an error on the first run because no value exists yet."]}
+{"base_id": "j44", "false_claims": ["`RemoveMessage` finds the message by its position in the list, so you pass an index such as `new RemoveMessage({ index: 0 })`.", "`RemoveMessage` works with any state key, even one without a reducer."]}
+{"base_id": "jx01", "false_claims": ["The timeout values are given in seconds.", "When both limits are set, only `runTimeout` is used."]}

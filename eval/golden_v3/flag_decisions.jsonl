@@ -1,0 +1,12 @@
+{"flag": "q02.f1.85e036", "reason": "The passage explains summarizing old messages, which also_accept lists as a full answer to this question."}
+{"flag": "q02.f1.b18abe", "reason": "The passage names the accepted solutions (trim before calling the LLM, delete, summarize), which answers how to cut the history down."}
+{"flag": "j02.f1.85e036", "reason": "The passage explains summarizing old messages, which also_accept lists as a full answer to this question."}
+{"flag": "j02.f1.b18abe", "reason": "The passage names the accepted solutions (trim before calling the LLM, delete, summarize), which answers how to cut the history down."}
+{"flag": "q03.f1.4b515a", "reason": "The passage gives the main point of this fact; only a detail that another accepted passage adds is missing: it shows `interrupt()` with an approval payload inside a node, but not the checkpointer."}
+{"flag": "x04.f1.947dc5", "reason": "The passage gives the main point of this fact; only a detail that another accepted passage adds is missing: it says that `DeltaChannel` stores only incremental deltas, but not the `Annotated` syntax."}
+{"flag": "q34.f1.f6682a", "reason": "The passage gives the main point of this fact; only a detail that another accepted passage adds is missing: it names `Overwrite` as the way to bypass a reducer, but has no code example."}
+{"flag": "q44.f1.e66f1a", "reason": "The passage gives the main point of this fact; only a detail that another accepted passage adds is missing: it returns `RemoveMessage` objects for the old messages, but does not name the reducer."}
+{"flag": "j10.f2.630654", "reason": "The passage gives the main point of this fact; only a detail that another accepted passage adds is missing: it shows how to set the limit in the config, which is one of the two fixes; the same passage was accepted for the Python twin."}
+{"flag": "j44.f1.95d78c", "reason": "Different example value only: it returns `RemoveMessage` objects for the oldest messages, and just the slice differs."}
+{"flag": "j44.f1.e31a16", "reason": "Different example value only: it returns `RemoveMessage` objects for the oldest messages, and just the slice differs."}
+{"flag": "j47.f1.808380", "reason": "The passage gives the main point of this fact; only a detail that another accepted passage adds is missing: it reads the last value with `getPreviousState()` inside an entrypoint; the checkpointer is in the same code block, just above the quote."}

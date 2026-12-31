@@ -568,6 +568,54 @@ python scripts/eval_chunking.py --review 10                          # print 10 
 - `src/documentor/evaluation/units.py` maps each strategy's units to page offsets.
 - `scripts/eval_chunking.py` runs the comparison.
 
+## Golden set v3
+
+One checked master file, `eval/golden_v3/master.jsonl`, and four datasets derived from it, one for each test layer. It covers the Python and the JS docs at corpus commit 2caf896. Only items with status `verified` reach the derived files. No scores have been measured on v3 yet.
+
+| File | Tests | Rows | A row holds |
+|---|---|---|---|
+| `retrieval.jsonl` | the retriever: Recall, Precision, MRR, Span IoU | 138 | question and evidence facets, each with the quotes found to answer it |
+| `generation.jsonl` | the generator alone: faithfulness, answer relevance, citation support, refusals | 158 | a fixed five-block context with distractors, the claims a good answer makes, and the blocks that may be cited for each claim |
+| `judge.jsonl` | the LLM judge itself | 96 | a prepared answer with known verdicts: correct, two false claims added, wrong citations, or off topic |
+| `pipeline.jsonl` | the whole system: context relevance, faithfulness, answer relevance, refusals | 158 | question, reference answer, claims and evidence |
+
+| | Python | JS |
+|---|---|---|
+| Answerable questions | 77 | 61 |
+| easy (difficulty) | 17 | 12 |
+| medium (difficulty) | 30 | 25 |
+| hard (difficulty) | 30 | 24 |
+| Questions to refuse (near miss / obvious) | 12 (9 / 3) | 8 (7 / 1) |
+| Judge cases (24 questions × 4 kinds of answer) | 48 | 48 |
+
+### How the items were checked
+
+- **Written and reviewed by an LLM (Claude), not by a person.** Every reference claim was checked against the source page.
+- The 60 questions of golden set v2 were audited again. The main evidence of 44 stayed as it was and 16 were changed, for example q17, whose reference listed two of the three options in the docs. Many of the 44 also got further accepted passages. The `verified: true` flags in v2 have no recorded reviewer, so they were not relied on.
+- A passage counts as evidence only if it gives the main answer when read alone. Code that merely uses the same API in passing does not count. Passages that back only part of an answer are listed in `partial_evidence.jsonl` and kept out of the fixed contexts, because citing one would be neither clearly right nor clearly wrong.
+- `scripts/build_golden_v3.py --check` proves that every quote occurs exactly once in its page, that every claim belongs to a facet, and that the key terms of each unanswerable question are absent from the docs of its language.
+- `scripts/verify_golden_v3.py` asks a second model (`qwen/qwen3.8-27b`, neither the author nor the model under test) whether the evidence states each claim, whether every extra passage answers its facet alone, and whether an unanswerable question can be answered after all. Tested first on planted errors, it caught 48 of 48 false claims without objecting to any of 24 true ones, and 6 of 7 irrelevant passages; the seventh was in fact evidence that the set had missed. It also rejected 1 of 11 good passages.
+- On the full set (315 claims, 239 extra passages, 20 refusals) it raised 23 objections. 9 were right and led to fixes in 6 items, which then passed a second check. The rest were judged wrong or minor; the 12 that remained after the second check are closed with a reason in `flag_decisions.jsonl`. 158 items are verified and 2 were rejected, with the reasons in the master file.
+
+### Limits
+
+- No person has reviewed the set.
+- Some evidence was added after looking at what the current retriever returned for the 60 old questions, which favours this retriever over others. The other questions were only pooled with keyword search, so unlabelled passages in the first retrieval results need the same review.
+- 66 of the 69 JS items are twins of Python ones (`pair_id`), so the two languages are not independent samples.
+- Citable blocks are listed per fact, not per detail: a block can be citable for a fact and still miss a detail that another block has.
+- There is no held-out split. Prompts and settings tuned on this set will look better on it than they are.
+
+### Run
+
+```bash
+python scripts/build_golden_v3.py --check      # validate only
+python scripts/verify_golden_v3.py             # second-model check (free Groq tier), replies are cached
+python scripts/verify_golden_v3.py --promote   # mark items without open flags as verified
+python scripts/build_golden_v3.py              # write the four datasets and meta.json
+```
+
+`eval/golden_retrieval.jsonl` (v2) stays unchanged, so the results above can still be reproduced.
+
 ## Generator evaluation
 
 ### Approach
